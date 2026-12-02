@@ -14,7 +14,7 @@
 2. 重复任务生成并验证流程，安装到小助手桌面端后直接运行。
 3. 流程需要智能定位、智能执行或智能异常处理时，再在桌面端配置“Agent接入”。DSH 调用小助手不代表小助手能反向调用当前 DSH。
 
-本插件对齐 screen-automation Skill／屏幕自动化工程师 1.2.5 的能力标准，维护工具接口与描述；规范正文由
+本插件按 screen-automation Skill 1.2.10 更新工具接口与描述。规范正文由
 [原子 Skill](https://github.com/xiaozs-com/screen-automation/blob/main/skills/screen-automation/SKILL.md) 维护。
 先调用 status、describe、capabilities、access_list，区分运行状态、系统契约、动作接口和可选组件的 effective 状态。
 
@@ -53,7 +53,7 @@ dsh-screen-automation  (Host 插件, Node/TS)
 
 本插件不自行解析、转换或补全 `workflow.md`，因此桌面端新增流程语言时，桥接层保持原样透传。
 创建或修改流程遵循[当前工作流开发标准](https://github.com/xiaozs-com/screen-automation/blob/main/skills/screen-automation/references/workflow-standard.md)。
-新增流程使用语言 3，以观察 → 执行 → 验证组织真实业务步骤；查询 `screen_automation_workflow_schema(target=steps)`、`screen_automation_workflow_sdk` 获取安装版接口。
+新增流程使用语言 3，以观察 → 执行 → 验证组织真实业务步骤；查询 `screen_automation_workflow_schema(target=steps)`、`screen_automation_workflow_sdk` 获取安装版接口。新版异常恢复字段以 `steps.failure_contract` 为准。连续交互流程段先查询 `workflow_schema(target=interactions)`，并确认安装版支持 `continuous-interaction@1`。
 智能阶段和步骤内有界失败处理见 [Agent 阶段](https://github.com/xiaozs-com/screen-automation/blob/main/skills/screen-automation/references/workflow-agent-phases.md)。
 观察、验证、失败判断只读；改变屏幕的 Agent 执行需要显式阶段授权与后置验证，用户在场边界仍然有效。
 本地目录／ZIP 使用 `workflow_inspect(source)`；安装后使用 `workflow_validate(workflow_id)` 检查已安装副本。错误时修复源包并重新检查、安装和校验。
@@ -67,7 +67,7 @@ dsh-screen-automation  (Host 插件, Node/TS)
 |---|---|---|
 | `describe` | `cli describe` | 系统自描述与安全契约 |
 | `access_list` / `access_status` | `cli access list` / `cli access status <capability_id>` | 访问、授权、组件和启用状态 |
-| `workflow_schema` | `cli workflow schema steps\|sdk\|templates` | 阶段等机器可读格式 |
+| `workflow_schema` | `cli workflow schema steps\|sdk\|interactions` | 阶段、SDK、连续交互流程段的机器可读格式 |
 | `workflow_sdk` | `cli workflow sdk` | 安装版 SDK 签名 |
 | `agent_status` / `agent_probe` | `cli agent status` / `cli agent probe` | Agent 接入摘要／连接探测 |
 
@@ -103,7 +103,7 @@ Profile 并进入该网址；正常关闭或重启后会保留站点登录状态
 | `screen_automation_list_workflows` | `cli workflow list` | 已安装流程 |
 | `screen_automation_run_workflow` | `cli start-workflow <id>` | 运行流程（支持 `count` / `dry_run`） |
 | `screen_automation_stop_run` | `cli stop --run-id <id>` | 请求停止；继续查询 list_runs，分别报告 stopping、finalizing、实际结束；stopped:false 不表示已停止 |
-| `screen_automation_list_runs` | `cli runs list` | 当前运行实例 |
+| `screen_automation_list_runs` | `cli runs list` | 按 `run_id` 查看运行、排队和停止收尾状态 |
 | `screen_automation_health` | `cli health --workflow <id>` | 运行前健康检查 |
 | `screen_automation_capture` | `cli screen capture` | 截图（可选 `region` / `output`） |
 
@@ -141,6 +141,9 @@ Profile 并进入该网址；正常关闭或重启后会保留站点登录状态
 
 | 工具 | 映射的 CLI | 说明 |
 |---|---|---|
+| `screen_automation_window_list_visible` | `cli window list-visible` | 列出可见窗口 |
+| `screen_automation_window_wait_selection` | `cli window wait-selection` | 等待用户选择窗口，可按标题或进程筛选 |
+| `screen_automation_task_observe` | `cli task observe --text-only` | 读取绑定窗口信息与 OCR，可设置信度阈值 |
 | `screen_automation_task_begin` | `cli task begin` | 开始任务会话，可按 `title` / `process` / `handle` 绑定窗口 |
 | `screen_automation_task_status` | `cli task status` | 报告当前任务会话目标窗口 |
 | `screen_automation_task_end` | `cli task end` | 结束当前任务会话 |
@@ -184,7 +187,7 @@ screen capture 拿图 → ctx.attachments.saveImage 登记为不可变图片引�
 1. 环境变量 `SCREEN_AUTOMATION_BIN`（最高优先级，直接指向可执行文件）
 2. macOS：`SCREEN_AUTOMATION_MAC_APP` → 其下 `Contents/MacOS/screen-automation-helper`
    或 `/Applications/Screen Automation Helper.app/...`、 `$HOME/Applications/Screen Automation Helper.app/...`
-3. Windows：`SCREEN_AUTOMATION_WIN_EXE` → `%LOCALAPPDATA%\Programs\Xiaozs\ScreenAutomationHelper\...` →
+3. Windows：`SCREEN_AUTOMATION_WIN_EXE` → `SCREEN_AUTOMATION_HELPER_EXE` → `%LOCALAPPDATA%\Programs\Xiaozs\ScreenAutomationHelper\...` →
    `%ProgramFiles%\Xiaozs\ScreenAutomationHelper\...` → `%ProgramFiles(x86)%\Xiaozs\ScreenAutomationHelper\...`
 
 都找不到时，工具会抛出带官网下载链接的明确错误。
@@ -308,8 +311,8 @@ npm pack
 
 ## 验证状态
 
-源码仓库的 `docs/SKILL_1.2.5_REVIEW.md` 记录本次逐项核查与验证边界（不随 npm 包分发）。
-`npm test` 检查 55 个工具注册、CLI 参数与执行策略；包括拒绝未确认截图、模型预检和确认后的视觉链路。
+源码仓库的 `docs/SKILL_1.2.5_REVIEW.md` 保留 1.2.5 的历史核查记录。
+`npm test` 检查 58 个工具注册、CLI 参数与执行策略；包括拒绝未确认截图、模型预检和确认后的视觉链路。
 
 - **依赖完整性**：原 `package.json` 缺 `typescript`，已补入 `devDependencies`；`npm install && npm run build` 现在可稳定产出 `lib/index.js` + `lib/index.d.ts`。
 - **类型层**：对照真实发布的 `@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-llm` / `@deepseek-ai/dsh-attachment` 编译通过。

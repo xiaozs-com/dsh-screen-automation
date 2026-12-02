@@ -16,7 +16,7 @@ const ctx = {
   attachments: { saveImage: async () => ({ attachmentId: 'test-image' }) },
 }
 apply(ctx)
-assert.equal(tools.size, 55)
+assert.equal(tools.size, 58)
 const invoke = (name, args = {}) => tools.get(`screen_automation_${name}`).execute(args)
 
 test('task allowlists fail closed for missing/unknown policy and empty lists', () => {
@@ -60,6 +60,10 @@ test('registered tools enforce boundary and new CLI mappings through native proc
       ['describe', {}, ['describe']], ['access_list', {}, ['access', 'list']],
       ['access_status', { capability_id: 'browser-enhancement' }, ['access', 'status', 'browser-enhancement']],
       ['workflow_schema', { target: 'steps' }, ['workflow', 'schema', 'steps']],
+      ['workflow_schema', { target: 'interactions' }, ['workflow', 'schema', 'interactions']],
+      ['window_list_visible', {}, ['window', 'list-visible']],
+      ['window_wait_selection', { title: 'Target window', process: 'example' }, ['window', 'wait-selection', '--title', 'Target window', '--process', 'example']],
+      ['task_observe', { min_confidence: 0.5 }, ['task', 'observe', '--text-only', '--min-confidence', '0.5']],
       ['workflow_sdk', {}, ['workflow', 'sdk']], ['agent_status', {}, ['agent', 'status']],
       ['agent_probe', {}, ['agent', 'probe']],
       ['workflow_inspect', { source: 'draft folder' }, ['workflow', 'inspect', 'draft folder']],
@@ -67,6 +71,13 @@ test('registered tools enforce boundary and new CLI mappings through native proc
       ['browser_open', { browser: 'chrome' }, ['browser', 'open', 'chrome']],
       ['browser_close', { browser: 'chrome' }, ['browser', 'close', 'chrome']],
     ]) assert.deepEqual((await invoke(name, args)).data.args, expected)
+    if (process.platform === 'win32') {
+      delete process.env.SCREEN_AUTOMATION_BIN
+      delete process.env.SCREEN_AUTOMATION_WIN_EXE
+      process.env.SCREEN_AUTOMATION_HELPER_EXE = process.execPath
+      assert.deepEqual((await invoke('describe')).data.args, ['describe'])
+      process.env.SCREEN_AUTOMATION_BIN = process.execPath
+    }
     const typed = await invoke('type_text', { text: 'ordinary form text' })
     assert.equal(typed.data.text, 'ordinary form text')
     assert.ok(!typed.command.includes('ordinary form text'))

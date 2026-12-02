@@ -89,6 +89,7 @@ function resolveBinary(): string | null {
     const win = env.SCREEN_AUTOMATION_WIN_EXE
     if (win && fs.existsSync(win)) return win
     const candidates = [
+      env.SCREEN_AUTOMATION_HELPER_EXE,
       env.LOCALAPPDATA
         ? `${env.LOCALAPPDATA}\\Programs\\Xiaozs\\ScreenAutomationHelper\\ScreenAutomationHelper.exe`
         : null,
@@ -145,6 +146,7 @@ type CliToolOptions = {
   parameters: any
   buildArgs: (args: any) => string[]
   stdinText?: (args: any) => string
+  timeoutMs?: number
   // 二进制缺失等可预期错误时，不抛错、而是返回结构化结果（含 installHint），便于 Agent 直接转述安装引导。
   softFail?: boolean
 }
@@ -176,7 +178,7 @@ function cliTool(opts: CliToolOptions) {
         throw new Error(`screen_automation tool denied by Agent Bridge task policy: ${opts.name}`)
       }
       try {
-        return await runCli(opts.buildArgs(args), 30000, opts.stdinText?.(args))
+        return await runCli(opts.buildArgs(args), opts.timeoutMs, opts.stdinText?.(args))
       } catch (e) {
         if (opts.softFail) {
           const msg = e instanceof Error ? e.message : String(e)
@@ -221,8 +223,8 @@ export function apply(ctx: Context): void {
   }))
   ctx.tools.register(cliTool({
     name: 'screen_automation_workflow_schema',
-    description: 'Read installed workflow schema. Query steps for language 3 phase contracts before authoring; observe/verify/failure judgment are read-only, screen execution needs explicit stage permission and post-verification. Python permissions and AST checks are not an OS sandbox.',
-    parameters: { target: { type: 'string', required: true, enum: ['steps', 'sdk', 'templates'] } },
+    description: 'Read installed workflow schema. Check steps.failure_contract for supported on-site recovery and follow-up actions. Query interactions and confirm continuous-interaction@1 before authoring continuous interaction sections. Observe/verify phases are read-only; execution needs explicit stage permission and post-verification. Python permissions and AST checks are not an OS sandbox.',
+    parameters: { target: { type: 'string', required: true, enum: ['steps', 'sdk', 'templates', 'interactions'] } },
     buildArgs: (a) => ['workflow', 'schema', String(a.target)],
   }))
   ctx.tools.register(cliTool({
@@ -471,7 +473,8 @@ export function apply(ctx: Context): void {
     name: 'screen_automation_run_workflow',
     description:
       'Run an installed automation workflow by id on the local Screen Automation Helper platform. ' +
-      'Returns run status/result JSON. Prefer this over raw screen control.',
+      'Before starting parallel runs, check installed capabilities and conflicts in target windows or business state. ' +
+      'The helper schedules shared foreground input. Use list_runs to report each run_id as running or queued when applicable.',
     parameters: {
       workflow_id: { type: 'string', required: true, description: 'Installed workflow id, e.g. ark-afp-usage-monitor' },
       count: { type: 'number', description: 'Number of times to run (default 1).' },
@@ -498,7 +501,7 @@ export function apply(ctx: Context): void {
   // 6) 列出当前运行
   ctx.tools.register(cliTool({
     name: 'screen_automation_list_runs',
-    description: 'List current automation workflow runs on the local platform.',
+    description: 'List workflow runs and report each run_id with its state, including queued, running, stopping and finalizing.',
     parameters: {},
     buildArgs: () => ['runs', 'list'],
   }))
@@ -792,7 +795,43 @@ export function apply(ctx: Context): void {
     buildArgs: (a) => ['workflow', 'remove', String(a.workflow_id)],
   }))
 
-  // ===== 任务会话（task begin/status/end，把后续控制/识别绑定到一个可见任务窗口） =====
+  // ===== 窗口选择与任务会话 =====
+
+  ctx.tools.register(cliTool({
+    name: 'screen_automation_window_list_visible',
+    description: 'List visible local windows. Use the result to identify a target for task_begin.',
+    parameters: {},
+    buildArgs: () => ['window', 'list-visible'],
+  }))
+
+  ctx.tools.register(cliTool({
+    name: 'screen_automation_window_wait_selection',
+    description: 'Wait up to 30 seconds for the user to select the target window, optionally filtered by title or process. Bind the selected window with task_begin.',
+    parameters: {
+      title: { type: 'string', description: 'Optional window title filter.' },
+      process: { type: 'string', description: 'Optional process name filter.' },
+    },
+    timeoutMs: 40000,
+    buildArgs: (a) => {
+      const args = ['window', 'wait-selection']
+      if (a.title) args.push('--title', a.title)
+      if (a.process) args.push('--process', a.process)
+      return args
+    },
+  }))
+
+  ctx.tools.register(cliTool({
+    name: 'screen_automation_task_observe',
+    description: 'Read window metadata and OCR text for the bound task. Observe before acting and again to verify the result.',
+    parameters: {
+      min_confidence: { type: 'number', description: 'Optional minimum OCR confidence (0..1).' },
+    },
+    buildArgs: (a) => {
+      const args = ['task', 'observe', '--text-only']
+      if (typeof a.min_confidence === 'number') args.push('--min-confidence', String(a.min_confidence))
+      return args
+    },
+  }))
 
   // 24) 开始任务会话
   ctx.tools.register(cliTool({
@@ -1019,6 +1058,6 @@ export function apply(ctx: Context): void {
   console.log('[screen-automation] loaded; bridged tools: status, describe, capabilities, access_list/status, workflow_schema/sdk, agent_status/probe, browser enhancement, list/run/stop workflows, runs, health, capture, ' +
     'recognize_text, locate_text, color_regions, match_template, contours, wait_text, ' +
     'click, drag, scroll, long_press, type_text, hotkey, ' +
-    'workflow_validate/install/remove/show/describe/inspect, task_begin/status/end, ' +
+    'workflow_validate/install/remove/show/describe/inspect, window_list_visible/wait_selection, task_begin/observe/status/end, ' +
     'understand(vlm)')
 }
